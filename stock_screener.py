@@ -335,32 +335,40 @@ if run_btn:
         st.error("换手率数据为空")
     else:
         result_df, total = screen_stocks(base_df, extra_df, params)
-        if result_df.empty:
-            st.warning(f"当前条件下未找到符合要求的股票（共筛查 {total} 只），可尝试放宽条件。")
-        else:
-            st.success(f"✅ 共筛选出 **{len(result_df)}** 只股票（共筛查 {total} 只）")
-            fmt = result_df.copy()
-            for col in ["涨跌幅(%)", "换手率(%)", "振幅(%)"]:
-                fmt[col] = fmt[col].map(lambda x: f"{x:.2f}")
-            fmt["流通市值(亿)"] = fmt["流通市值(亿)"].map(lambda x: f"{x:.1f}")
-            fmt["最新价"] = fmt["最新价"].map(lambda x: f"{x:.2f}")
-            fmt["成交额(元)"] = fmt["成交额(元)"].map(lambda x: f"{x/1e8:.2f}亿" if pd.notna(x) else "-")
-            st.dataframe(fmt, use_container_width=True, height=600)
-            csv = result_df.to_csv(index=True, encoding="utf-8-sig")
-            now_str = datetime.now().strftime("%Y%m%d_%H%M")
-            st.download_button("⬇️ 下载结果 CSV", csv, f"尾盘选股_{now_str}.csv", "text/csv")
+        # 存入会话状态，刷新页面后结果不消失
+        st.session_state["result_df"] = result_df
+        st.session_state["total"] = total
 
-            # 微信推送
-            st.markdown("---")
-            push_n = st.number_input("推送前 N 只到微信（0=全部）", min_value=0, value=30, step=5)
-            if st.button("📲 推送到微信", type="secondary", use_container_width=True):
-                push_df = fmt if (push_n == 0 or push_n >= len(fmt)) else fmt.head(push_n)
+# 从会话状态读取并展示结果（点推送按钮刷新后依然显示）
+if "result_df" in st.session_state:
+    result_df = st.session_state["result_df"]
+    total = st.session_state["total"]
+    if result_df.empty:
+        st.warning(f"当前条件下未找到符合要求的股票（共筛查 {total} 只），可尝试放宽条件。")
+    else:
+        st.success(f"✅ 共筛选出 **{len(result_df)}** 只股票（共筛查 {total} 只）")
+        fmt = result_df.copy()
+        for col in ["涨跌幅(%)", "换手率(%)", "振幅(%)"]:
+            fmt[col] = fmt[col].map(lambda x: f"{x:.2f}")
+        fmt["流通市值(亿)"] = fmt["流通市值(亿)"].map(lambda x: f"{x:.1f}")
+        fmt["最新价"] = fmt["最新价"].map(lambda x: f"{x:.2f}")
+        fmt["成交额(元)"] = fmt["成交额(元)"].map(lambda x: f"{x/1e8:.2f}亿" if pd.notna(x) else "-")
+        st.dataframe(fmt, use_container_width=True, height=600)
+        csv = result_df.to_csv(index=True, encoding="utf-8-sig")
+        now_str = datetime.now().strftime("%Y%m%d_%H%M")
+        st.download_button("⬇️ 下载结果 CSV", csv, f"尾盘选股_{now_str}.csv", "text/csv")
+
+        # 微信推送
+        st.markdown("---")
+        push_n = st.number_input("推送前 N 只到微信（0=全部）", min_value=0, value=30, step=5)
+        if st.button("📲 推送到微信", type="secondary", use_container_width=True):
+            with st.spinner("正在推送..."):
                 ok, msg = push_to_wechat(result_df.head(push_n) if push_n > 0 else result_df)
-                if ok:
-                    st.success(f"✅ {msg}（共 {len(push_df)} 只）")
-                else:
-                    st.error(msg)
-else:
+            if ok:
+                st.success(f"✅ {msg}（共 {min(push_n, len(result_df)) if push_n > 0 else len(result_df)} 只），请查看微信")
+            else:
+                st.error(msg)
+elif not run_btn:
     st.info("设置左侧筛选参数后，点击「开始筛选」按钮获取结果。")
 
 with st.expander("📖 尾盘八步法说明"):
