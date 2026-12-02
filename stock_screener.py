@@ -152,6 +152,7 @@ with st.sidebar:
     filter_st = st.checkbox("排除ST/退市股", value=True)
     filter_vwap = st.checkbox("现价在当日均价之上", value=True)
     min_amount = st.number_input("成交额 ≥ (亿元)", value=2.0, step=0.5)
+    filter_pe = st.checkbox("仅保留盈利公司（市盈率为正）", value=True)
     filter_limit = st.checkbox("20日内有涨停基因（较慢+约20秒）", value=False)
 
     run_btn = st.button("🔍 开始筛选", type="primary", use_container_width=True)
@@ -224,8 +225,9 @@ def fetch_turnover_mv():
     df = pd.DataFrame(all_data)
     df["nmc"] = pd.to_numeric(df["nmc"], errors="coerce") / 10000
     df["turnoverratio"] = pd.to_numeric(df["turnoverratio"], errors="coerce")
+    df["per"] = pd.to_numeric(df["per"], errors="coerce")
     df["code_clean"] = df["symbol"].str.replace(r"^(sh|sz|bj)", "", regex=True)
-    return df[["code_clean", "turnoverratio", "nmc"]], None
+    return df[["code_clean", "turnoverratio", "nmc", "per"]], None
 
 SERVERCHAN_KEY = "SCT488967Tdp3s1zJq0tdk8r4zFJjdV1XM"
 
@@ -300,10 +302,14 @@ def screen_stocks(base_df, extra_df, params):
     # 精筛3：成交额门槛
     mask = mask & (d["成交额"] >= params["min_amount"] * 1e8)
 
+    # 精筛4：仅保留盈利公司（市盈率为正）
+    if params.get("filter_pe"):
+        mask = mask & (d["per"] > 0)
+
     result = d[mask].copy()
 
-    cols = ["代码", "名称", "最新价", "涨跌幅", "turnoverratio", "nmc", "振幅", "均价", "成交额"]
-    labels = ["股票代码", "股票名称", "最新价", "涨跌幅(%)", "换手率(%)", "流通市值(亿)", "振幅(%)", "当日均价", "成交额(元)"]
+    cols = ["代码", "名称", "最新价", "涨跌幅", "turnoverratio", "nmc", "振幅", "均价", "per", "成交额"]
+    labels = ["股票代码", "股票名称", "最新价", "涨跌幅(%)", "换手率(%)", "流通市值(亿)", "振幅(%)", "当日均价", "市盈率", "成交额(元)"]
     display = result[cols].copy()
     display.columns = labels
     display = display.sort_values("涨跌幅(%)", ascending=False).reset_index(drop=True)
@@ -318,6 +324,7 @@ if run_btn:
         "max_amplitude": max_amplitude,
         "filter_st": filter_st, "filter_vwap": filter_vwap,
         "min_amount": min_amount, "filter_limit": filter_limit,
+        "filter_pe": filter_pe,
     }
 
     progress = st.progress(0, text="正在并行获取行情与换手率数据...")
@@ -358,6 +365,7 @@ if "result_df" in st.session_state:
             fmt[col] = fmt[col].map(lambda x: f"{x:.2f}")
         fmt["流通市值(亿)"] = fmt["流通市值(亿)"].map(lambda x: f"{x:.1f}")
         fmt["最新价"] = fmt["最新价"].map(lambda x: f"{x:.2f}")
+        fmt["市盈率"] = fmt["市盈率"].map(lambda x: f"{x:.1f}" if pd.notna(x) else "-")
         fmt["成交额(元)"] = fmt["成交额(元)"].map(lambda x: f"{x/1e8:.2f}亿" if pd.notna(x) else "-")
         st.dataframe(fmt, use_container_width=True, height=600)
         csv = result_df.to_csv(index=True, encoding="utf-8-sig")
