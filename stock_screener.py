@@ -230,36 +230,46 @@ def fetch_turnover_mv():
 WXPUSHER_SPT = "SPT_iNGNNDG3FuV9K6YOUNY3GiJueR52"
 
 def push_to_wechat(display_df: pd.DataFrame) -> tuple:
-    """把选股结果推送到微信，返回 (是否成功, 消息)"""
+    """把选股结果分批推送到微信（纯文本，避免GET网址超长），返回 (是否成功, 消息)"""
     n = len(display_df)
-    rows_html = ""
+    if n == 0:
+        return False, "没有可推送的结果"
+
+    # 组装紧凑文本行
+    lines = []
     for _, r in display_df.iterrows():
-        rows_html += (
-            f"<tr><td>{r['股票代码']}</td><td>{r['股票名称']}</td>"
-            f"<td>{r['最新价']}</td><td style='color:red'>{r['涨跌幅(%)']}%</td>"
-            f"<td>{r['换手率(%)']}%</td><td>{r['流通市值(亿)']}亿</td></tr>"
+        try:
+            lines.append(f"{r['股票代码']} {r['股票名称']} {r['最新价']} +{r['涨跌幅(%)']}% 换手{r['换手率(%)']}%")
+        except Exception:
+            continue
+
+    import urllib.parse
+    ok_count, fail = 0, 0
+    # 每批10只，避免URL过长
+    for i in range(0, len(lines), 10):
+        batch = lines[i:i+10]
+        text = (
+            f"📈 尾盘选股({i+1}-{i+len(batch)}/{len(lines)})" + chr(10)
+            + chr(10).join(batch)
         )
-    html = (
-        "<h3>📈 尾盘选股结果</h3>"
-        f"<p>筛选时间：{datetime.now().strftime('%H:%M:%S')}，共 <b>{n}</b> 只</p>"
-        "<table border='1' cellpadding='6' cellspacing='0' style='border-collapse:collapse;font-size:14px'>"
-        "<tr style='background:#f0f0f0'><th>代码</th><th>名称</th><th>最新价</th><th>涨幅</th><th>换手率</th><th>流通市值</th></tr>"
-        + rows_html + "</table>"
-        "<p style='color:#888;font-size:12px'>仅供参考，不构成投资建议</p>"
-    )
-    try:
-        import urllib.parse
-        url = (
-            f"https://wxpusher.zjiecode.com/api/send/message/{WXPUSHER_SPT}/"
-            + urllib.parse.quote(f"尾盘选股{n}只 {datetime.now().strftime('%H:%M')} 详情见正文")
-            + "?content=" + urllib.parse.quote(html)
-            + "&contentType=2&summary=" + urllib.parse.quote(f"尾盘选股 {n} 只")
-        )
-        r = requests.get(url, timeout=20)
-        ok = r.json().get("success", False)
-        return ok, ("已推送到你的微信" if ok else f"推送失败：{r.text[:100]}")
-    except Exception as e:
-        return False, f"推送异常：{e}"
+        try:
+            url = (
+                f"https://wxpusher.zjiecode.com/api/send/message/{WXPUSHER_SPT}/"
+                + "stock-alert"
+                + "?content=" + urllib.parse.quote(text)
+                + "&contentType=1"
+            )
+            r = requests.get(url, timeout=20)
+            if r.json().get("success", False):
+                ok_count += 1
+            else:
+                fail += 1
+        except Exception:
+            fail += 1
+
+    if fail == 0:
+        return True, f"已推送到微信（{ok_count} 条消息）"
+    return False, f"推送完成 {ok_count} 条，失败 {fail} 条"
 
 st.subheader("📋 选股结果")
 
