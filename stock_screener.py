@@ -248,11 +248,14 @@ def push_to_wechat(display_df: pd.DataFrame) -> tuple:
         "<p style='color:#888;font-size:12px'>仅供参考，不构成投资建议</p>"
     )
     try:
-        r = requests.post(
-            f"https://wxpusher.zjiecode.com/api/send/message/{WXPUSHER_SPT}",
-            json={"content": html, "summary": f"尾盘选股 {n} 只", "contentType": 2},
-            timeout=15,
+        import urllib.parse
+        url = (
+            f"https://wxpusher.zjiecode.com/api/send/message/{WXPUSHER_SPT}/"
+            + urllib.parse.quote(f"尾盘选股{n}只 {datetime.now().strftime('%H:%M')} 详情见正文")
+            + "?content=" + urllib.parse.quote(html)
+            + "&contentType=2&summary=" + urllib.parse.quote(f"尾盘选股 {n} 只")
         )
+        r = requests.get(url, timeout=20)
         ok = r.json().get("success", False)
         return ok, ("已推送到你的微信" if ok else f"推送失败：{r.text[:100]}")
     except Exception as e:
