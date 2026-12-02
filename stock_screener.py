@@ -4,6 +4,7 @@ import pandas as pd
 import requests
 import json
 from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
 import warnings
 warnings.filterwarnings("ignore")
 
@@ -38,6 +39,12 @@ with st.sidebar:
     st.subheader("📉 振幅条件")
     max_amplitude = st.slider("最大振幅 (%)", 3.0, 15.0, 5.0, 0.5)
 
+    st.subheader("🎯 精筛条件")
+    filter_st = st.checkbox("排除ST/退市股", value=True)
+    filter_vwap = st.checkbox("现价在当日均价之上", value=True)
+    min_amount = st.number_input("成交额 ≥ (亿元)", value=2.0, step=0.5)
+    filter_limit = st.checkbox("20日内有涨停基因（较慢+约20秒）", value=False)
+
     run_btn = st.button("🔍 开始筛选", type="primary", use_container_width=True)
 
 st.subheader("🌐 大盘趋势参考")
@@ -45,7 +52,10 @@ st.subheader("🌐 大盘趋势参考")
 @st.cache_data(ttl=300)
 def get_index_data():
     try:
-        all_idx = ak.stock_zh_index_spot_sina()
+        try:
+            all_idx = ak.index_zh_spot_sina()
+        except AttributeError:
+            all_idx = ak.stock_zh_index_spot_sina()
         sh = all_idx[all_idx["代码"] == "sh000001"].iloc[0]
         sz = all_idx[all_idx["代码"] == "sz399001"].iloc[0]
         return sh, sz, None
@@ -118,6 +128,7 @@ def screen_stocks(base_df, extra_df, params):
     d["涨跌幅"] = pd.to_numeric(d["涨跌幅"], errors="coerce")
     d = d.dropna(subset=["涨跌幅", "turnoverratio", "nmc"])
 
+    # 基础条件
     mask = (
         (d["涨跌幅"] >= params["min_pct"]) &
         (d["涨跌幅"] <= params["max_pct"]) &
@@ -127,10 +138,26 @@ def screen_stocks(base_df, extra_df, params):
         (d["nmc"] <= params["max_mv"]) &
         (d["振幅"] <= params["max_amplitude"])
     )
+
+    # 精筛1：排除ST/退市
+    if params["filter_st"]:
+        mask = mask & (~d["名称"].str.contains("ST|退", na=False))
+
+    # 精筛2：现价在当日均价（VWAP）之上
+    d["成交额"] = pd.to_numeric(d["成交额"], errors="coerce")
+    d["成交量"] = pd.to_numeric(d["成交量"], errors="coerce")
+    d["均价"] = d["成交额"] / d["成交量"].replace(0, float("nan"))
+    d["最新价"] = pd.to_numeric(d["最新价"], errors="coerce")
+    if params["filter_vwap"]:
+        mask = mask & (d["最新价"] > d["均价"])
+
+    # 精筛3：成交额门槛
+    mask = mask & (d["成交额"] >= params["min_amount"] * 1e8)
+
     result = d[mask].copy()
 
-    cols = ["代码", "名称", "最新价", "涨跌幅", "turnoverratio", "nmc", "振幅", "成交额"]
-    labels = ["股票代码", "股票名称", "最新价", "涨跌幅(%)", "换手率(%)", "流通市值(亿)", "振幅(%)", "成交额(元)"]
+    cols = ["代码", "名称", "最新价", "涨跌幅", "turnoverratio", "nmc", "振幅", "均价", "成交额"]
+    labels = ["股票代码", "股票名称", "最新价", "涨跌幅(%)", "换手率(%)", "流通市值(亿)", "振幅(%)", "当日均价", "成交额(元)"]
     display = result[cols].copy()
     display.columns = labels
     display = display.sort_values("涨跌幅(%)", ascending=False).reset_index(drop=True)
@@ -143,14 +170,18 @@ if run_btn:
         "min_turnover": min_turnover, "max_turnover": max_turnover,
         "min_mv": min_mv, "max_mv": max_mv,
         "max_amplitude": max_amplitude,
+        "filter_st": filter_st, "filter_vwap": filter_vwap,
+        "min_amount": min_amount, "filter_limit": filter_limit,
     }
 
-    progress = st.progress(0, text="正在获取行情数据...")
+    progress = st.progress(0, text="正在并行获取行情与换手率数据...")
     err = None
     try:
-        base_df = fetch_sina_market()
-        progress.progress(50, text="正在获取换手率/市值数据（约20秒）...")
-        extra_df, err = fetch_turnover_mv()
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            fut_base = pool.submit(fetch_sina_market)
+            fut_extra = pool.submit(fetch_turnover_mv)
+            base_df = fut_base.result()
+            extra_df, err = fut_extra.result()
         progress.progress(90, text="正在筛选...")
     except Exception as e:
         err = str(e)
