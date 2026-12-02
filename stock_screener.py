@@ -582,16 +582,6 @@ if "result_df" in st.session_state:
                 else:
                     st.error(msg)
 
-        # 微信推送
-        st.markdown("---")
-        push_n = st.number_input("推送前 N 只到微信（0=全部）", min_value=0, value=30, step=5)
-        if st.button("📲 推送到微信", type="secondary", use_container_width=True):
-            with st.spinner("正在推送..."):
-                ok, msg = push_to_wechat(result_df.head(push_n) if push_n > 0 else result_df)
-            if ok:
-                st.success(f"✅ {msg}（共 {min(push_n, len(result_df)) if push_n > 0 else len(result_df)} 只），请查看微信")
-            else:
-                st.error(msg)
 elif not run_btn:
     st.info("设置左侧筛选参数后，点击「开始筛选」按钮获取结果。")
 
