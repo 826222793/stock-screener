@@ -524,21 +524,63 @@ if "result_df" in st.session_state:
     else:
         st.success(f"✅ 共筛选出 **{len(result_df)}** 只股票（共筛查 {total} 只）")
         fmt = result_df.copy()
+        fmt.insert(0, "关注", False)
         for col in ["涨跌幅(%)", "换手率(%)", "振幅(%)"]:
             fmt[col] = fmt[col].map(lambda x: f"{x:.2f}")
         fmt["流通市值(亿)"] = fmt["流通市值(亿)"].map(lambda x: f"{x:.1f}")
         fmt["最新价"] = fmt["最新价"].map(lambda x: f"{x:.2f}")
         fmt["市盈率"] = fmt["市盈率"].map(lambda x: f"{x:.1f}" if pd.notna(x) else "-")
         fmt["成交额(元)"] = fmt["成交额(元)"].map(lambda x: f"{x/1e8:.2f}亿" if pd.notna(x) else "-")
-        st.dataframe(fmt, use_container_width=True, height=600)
+        # 勾选模式：挑出你关注的股票
+        st.markdown("**👇 勾选你关注的股票**（用于回溯验证和微信推送，不勾就操作全部）")
+        picked = st.data_editor(
+            fmt,
+            use_container_width=True,
+            height=600,
+            num_rows="disabled",
+            key="pick_table",
+            column_config={
+                "关注": st.column_config.CheckboxColumn("关注", default=False, width="small"),
+            },
+            disabled=fmt.columns.tolist(),
+        )
+
+        picked_df = picked[picked["关注"] == True].drop(columns=["关注"])
+        if len(picked_df) > 0:
+            st.success(f"已勾选 **{len(picked_df)}** 只")
+
         csv = result_df.to_csv(index=True, encoding="utf-8-sig")
         now_str = datetime.now().strftime("%Y%m%d_%H%M")
-        st.download_button("⬇️ 下载结果 CSV", csv, f"尾盘选股_{now_str}.csv", "text/csv")
+        st.download_button("⬇️ 下载全部结果 CSV", csv, f"尾盘选股_{now_str}.csv", "text/csv")
 
-        # 记录到回溯
-        if st.button("📝 记录到回溯（保存今日筛选结果）", type="secondary", use_container_width=True):
-            path = save_daily_result(result_df)
-            st.success(f"✅ 已保存 {len(result_df)} 只到回溯库（{os.path.basename(path)}），明晚可在「回溯验证」页查看次日表现")
+        # 记录到回溯（勾选了就存勾选的，没勾就存全部）
+        rec_label = f"📝 记录到回溯（{'已选' + str(len(picked_df)) + '只' if len(picked_df) > 0 else '全部' + str(len(result_df)) + '只'}）"
+        if st.button(rec_label, type="secondary", use_container_width=True):
+            save_df = picked_df if len(picked_df) > 0 else result_df
+            path = save_daily_result(save_df)
+            st.success(f"✅ 已保存 {len(save_df)} 只到回溯库（{os.path.basename(path)}），明晚可在「回溯验证」页查看次日表现")
+
+        # 微信推送（优先推勾选的）
+        st.markdown("---")
+        if len(picked_df) > 0:
+            push_scope = picked_df
+            st.caption(f"推送范围：你勾选的 {len(picked_df)} 只")
+            if st.button("📲 推送到微信", type="secondary", use_container_width=True):
+                with st.spinner("正在推送..."):
+                    ok, msg = push_to_wechat(push_scope)
+                if ok:
+                    st.success(f"✅ {msg}")
+                else:
+                    st.error(msg)
+        else:
+            push_n = st.number_input("推送前 N 只到微信（0=全部）", min_value=0, value=30, step=5)
+            if st.button("📲 推送到微信", type="secondary", use_container_width=True):
+                with st.spinner("正在推送..."):
+                    ok, msg = push_to_wechat(result_df.head(push_n) if push_n > 0 else result_df)
+                if ok:
+                    st.success(f"✅ {msg}（共 {min(push_n, len(result_df)) if push_n > 0 else len(result_df)} 只），请查看微信")
+                else:
+                    st.error(msg)
 
         # 微信推送
         st.markdown("---")
