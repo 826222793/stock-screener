@@ -232,20 +232,21 @@ def fetch_turnover_mv():
 SERVERCHAN_KEY = "SCT488967Tdp3s1zJq0tdk8r4zFJjdV1XM"
 
 def push_to_wechat(display_df: pd.DataFrame) -> tuple:
-    """用Server酱把选股结果推送到微信，返回 (是否成功, 消息)"""
+    """用Server酱把选股结果推送到微信（纯文本格式），返回 (是否成功, 消息)"""
     n = len(display_df)
     if n == 0:
         return False, "没有可推送的结果"
 
-    # 组装 Markdown 表格
-    lines = [
-        "| 代码 | 名称 | 最新价 | 涨幅 | 换手率 | 流通市值 |",
-        "|------|------|--------|------|--------|----------|",
-    ]
+    lines = []
     for _, r in display_df.iterrows():
         try:
+            pct = float(r["涨跌幅(%)"])
+            turn = float(r["换手率(%)"])
+            mv = float(r["流通市值(亿)"])
+            price = float(r["最新价"])
             lines.append(
-                f"| {r['股票代码']} | {r['股票名称']} | {r['最新价']} | {r['涨跌幅(%)']}% | {r['换手率(%)']}% | {r['流通市值(亿)']}亿 |"
+                f"{r['股票代码']} {r['股票名称']}" + chr(10) +
+                f"　价{price:.2f} 涨{pct:+.2f}% 换手{turn:.2f}% 市值{mv:.0f}亿"
             )
         except Exception:
             continue
