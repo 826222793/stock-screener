@@ -22,14 +22,38 @@ st.markdown(
 st.caption("适用时间：每个交易日 14:30 - 15:00")
 
 with st.sidebar:
-    page = st.radio("📌 页面导航", ["🔍 尾盘选股", "🇺🇸 隔夜美股", "⭐ 推荐工具"], label_visibility="collapsed")
+    page = st.radio("📌 页面导航", ["🔍 尾盘选股", "🌙 隔夜美股", "⭐ 推荐工具"], label_visibility="collapsed")
 
-if page == "🇺🇸 隔夜美股":
+US_INDEX_MAP = {
+    ".DJI": "道琼斯",
+    ".IXIC": "纳斯达克",
+    ".INX": "标普500",
+}
+
+@st.cache_data(ttl=3600)
+def get_us_data():
+    """隔夜美股三大指数，缓存1小时，失败返回空"""
+    rows = []
+    try:
+        for symbol, name in US_INDEX_MAP.items():
+            try:
+                df = ak.index_us_stock_sina(symbol=symbol)
+                last = df.iloc[-1]
+                prev = df.iloc[-2]
+                pct = (float(last["close"]) / float(prev["close"]) - 1) * 100
+                rows.append((name, float(last["close"]), pct))
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return rows
+
+if page == "🌙 隔夜美股":
     st.markdown(
         "<div style='display:flex;align-items:center;gap:14px;margin-bottom:4px;'>"
         "<div style='background:#c0392b;color:white;font-size:20px;font-weight:900;"
         "border-radius:8px;padding:6px 14px;letter-spacing:4px;white-space:nowrap;'>洪章</div>"
-        "<span style='font-size:32px;font-weight:700;'>🇺🇸 隔夜美股</span>"
+        "<span style='font-size:32px;font-weight:700;'>🌙 隔夜美股</span>"
         "</div>",
         unsafe_allow_html=True,
     )
@@ -146,30 +170,6 @@ def get_index_data():
         return sh, sz, None
     except Exception as e:
         return None, None, str(e)
-
-US_INDEX_MAP = {
-    ".DJI": "道琼斯",
-    ".IXIC": "纳斯达克",
-    ".INX": "标普500",
-}
-
-@st.cache_data(ttl=3600)
-def get_us_data():
-    """隔夜美股三大指数，缓存1小时，失败返回空"""
-    rows = []
-    try:
-        for symbol, name in US_INDEX_MAP.items():
-            try:
-                df = ak.index_us_stock_sina(symbol=symbol)
-                last = df.iloc[-1]
-                prev = df.iloc[-2]
-                pct = (float(last["close"]) / float(prev["close"]) - 1) * 100
-                rows.append((name, float(last["close"]), pct))
-            except Exception:
-                continue
-    except Exception:
-        pass
-    return rows
 
 with st.spinner("获取大盘数据..."):
     sh_row, sz_row, idx_err = get_index_data()
