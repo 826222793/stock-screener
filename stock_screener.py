@@ -22,6 +22,60 @@ st.markdown(
 st.caption("适用时间：每个交易日 14:30 - 15:00")
 
 with st.sidebar:
+    page = st.radio("📌 页面导航", ["🔍 尾盘选股", "⭐ 推荐工具"], label_visibility="collapsed")
+
+if page == "⭐ 推荐工具":
+    st.markdown(
+        "<div style='display:flex;align-items:center;gap:14px;margin-bottom:4px;'>"
+        "<div style='background:#c0392b;color:white;font-size:20px;font-weight:900;"
+        "border-radius:8px;padding:6px 14px;letter-spacing:4px;white-space:nowrap;'>洪章</div>"
+        "<span style='font-size:32px;font-weight:700;'>⭐ 推荐工具</span>"
+        "</div>",
+        unsafe_allow_html=True,
+    )
+    st.caption("GitHub 上口碑较好的免费开源股票分析项目")
+
+    rec = st.container()
+    with rec:
+        st.markdown("""
+### 1. daily_stock_analysis（最火，6万+ Star）
+
+**地址**：[https://github.com/ZhuLinsen/daily_stock_analysis](https://github.com/ZhuLinsen/daily_stock_analysis)
+
+- 每天收盘后自动分析自选股，生成 AI 决策报告（含评分、趋势、参考点位、风险预警），推送到微信/飞书/邮箱
+- 数据源和本系统一样用 AKShare，免费跑在 GitHub Actions 上，不用租服务器
+- 还配套了 AlphaSift（多因子选股）和 AlphaEvo（策略回测）两个项目，选股→分析→回测链条完整
+
+### 2. abu 阿布量化（17k+ Star）
+
+**地址**：[https://github.com/bbfamily/abu](https://github.com/bbfamily/abu)
+
+- 华人量化圈的经典项目，支持股票/期货/加密货币，内置策略回测、机器学习模块
+- 适合想验证"尾盘选股法"历史上到底赚不赚钱的人
+
+### 3. czsc 缠论技术分析（5k+ Star）
+
+**地址**：[https://github.com/waditu/czsc](https://github.com/waditu/czsc)
+
+- 用缠论做技术分析，性能好，如果你信技术形态可以研究
+
+### 4. OpenStock（开源版同花顺）
+
+- 实时行情、提醒、技术指标，可视化好，不用写代码也能用
+
+### 5. TradingAgents-Astock
+
+- 7个AI分析师对同一只股票做多空辩论，然后给评级，比较有意思的思路
+
+---
+> 💡 **建议**：最值得看的是 daily_stock_analysis，它的选股筛选思路和本系统很像，但多了 AI 解读和自动推送。
+>
+> ⚠️ **提醒**：这些工具都只是数据整理和辅助参考，没有任何工具能预测涨跌，别指望照抄结论就赚钱。自己的尾盘系统 + 人工复核分时图，反而是更实用的组合。
+""")
+
+    st.stop()
+
+with st.sidebar:
     st.header("⚙️ 筛选参数")
 
     st.subheader("📊 涨幅条件")
