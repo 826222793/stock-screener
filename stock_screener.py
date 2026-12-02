@@ -227,49 +227,42 @@ def fetch_turnover_mv():
     df["code_clean"] = df["symbol"].str.replace(r"^(sh|sz|bj)", "", regex=True)
     return df[["code_clean", "turnoverratio", "nmc"]], None
 
-WXPUSHER_SPT = "SPT_iNGNNDG3FuV9K6YOUNY3GiJueR52"
+SERVERCHAN_KEY = "SCT488967Tdp3s1zJq0tdk8r4zFJjdV1XM"
 
 def push_to_wechat(display_df: pd.DataFrame) -> tuple:
-    """把选股结果分批推送到微信（纯文本，避免GET网址超长），返回 (是否成功, 消息)"""
+    """用Server酱把选股结果推送到微信，返回 (是否成功, 消息)"""
     n = len(display_df)
     if n == 0:
         return False, "没有可推送的结果"
 
-    # 组装紧凑文本行
-    lines = []
+    # 组装 Markdown 表格
+    lines = [
+        "| 代码 | 名称 | 最新价 | 涨幅 | 换手率 | 流通市值 |",
+        "|------|------|--------|------|--------|----------|",
+    ]
     for _, r in display_df.iterrows():
         try:
-            lines.append(f"{r['股票代码']} {r['股票名称']} {r['最新价']} +{r['涨跌幅(%)']}% 换手{r['换手率(%)']}%")
+            lines.append(
+                f"| {r['股票代码']} | {r['股票名称']} | {r['最新价']} | {r['涨跌幅(%)']}% | {r['换手率(%)']}% | {r['流通市值(亿)']}亿 |"
+            )
         except Exception:
             continue
 
-    import urllib.parse
-    ok_count, fail = 0, 0
-    # 每批10只，避免URL过长
-    for i in range(0, len(lines), 10):
-        batch = lines[i:i+10]
-        text = (
-            f"📈 尾盘选股({i+1}-{i+len(batch)}/{len(lines)})" + chr(10)
-            + chr(10).join(batch)
-        )
-        try:
-            url = (
-                f"https://wxpusher.zjiecode.com/api/send/message/{WXPUSHER_SPT}/"
-                + "stock-alert"
-                + "?content=" + urllib.parse.quote(text)
-                + "&contentType=1"
-            )
-            r = requests.get(url, timeout=20)
-            if r.json().get("success", False):
-                ok_count += 1
-            else:
-                fail += 1
-        except Exception:
-            fail += 1
+    title = f"尾盘选股{n}只 {datetime.now().strftime('%H:%M')}"
+    desp = (chr(10) * 2).join(lines) + (chr(10) * 2) + "> 仅供参考，不构成投资建议"
 
-    if fail == 0:
-        return True, f"已推送到微信（{ok_count} 条消息）"
-    return False, f"推送完成 {ok_count} 条，失败 {fail} 条"
+    try:
+        r = requests.post(
+            f"https://sctapi.ftqq.com/{SERVERCHAN_KEY}.send",
+            data={"title": title, "desp": desp},
+            timeout=20,
+        )
+        j = r.json()
+        if j.get("code") == 0:
+            return True, "已推送到你的微信（方糖服务号），请查收"
+        return False, f"推送失败：{j.get('message', r.text[:100])}"
+    except Exception as e:
+        return False, f"推送异常：{e}"
 
 st.subheader("📋 选股结果")
 
