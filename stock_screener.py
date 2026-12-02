@@ -542,7 +542,7 @@ if "result_df" in st.session_state:
             column_config={
                 "关注": st.column_config.CheckboxColumn("关注", default=False, width="small"),
             },
-            disabled=fmt.columns.tolist(),
+            disabled=[c for c in fmt.columns if c != "关注"],
         )
 
         picked_df = picked[picked["关注"] == True].drop(columns=["关注"])
