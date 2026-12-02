@@ -3,6 +3,8 @@ import akshare as ak
 import pandas as pd
 import requests
 import json
+import os
+import glob
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor
 import warnings
@@ -22,7 +24,7 @@ st.markdown(
 st.caption("适用时间：每个交易日 14:30 - 15:00")
 
 with st.sidebar:
-    page = st.radio("📌 页面导航", ["🔍 尾盘选股", "🌙 隔夜美股", "⭐ 推荐工具"], label_visibility="collapsed")
+    page = st.radio("📌 页面导航", ["🔍 尾盘选股", "🌙 隔夜美股", "📊 回溯验证", "⭐ 推荐工具"], label_visibility="collapsed")
 
 US_INDEX_MAP = {
     ".DJI": "道琼斯",
@@ -76,6 +78,81 @@ if page == "🌙 隔夜美股":
 - 缓存1小时，不会拖慢尾盘选股速度
 - 美股收盘时间约为北京时间凌晨4点（夏令时）或5点（冬令时）
 - 仅供参考，不构成投资建议
+""")
+    st.stop()
+
+if page == "📊 回溯验证":
+    st.markdown(
+        "<div style='display:flex;align-items:center;gap:14px;margin-bottom:4px;'>"
+        "<div style='background:#c0392b;color:white;font-size:20px;font-weight:900;"
+        "border-radius:8px;padding:6px 14px;letter-spacing:4px;white-space:nowrap;'>洪章</div>"
+        "<span style='font-size:32px;font-weight:700;'>📊 回溯验证</span>"
+        "</div>",
+        unsafe_allow_html=True,
+    )
+    st.caption("验证历史尾盘选股的次日表现：高开率、3%止盈达标率")
+
+    target_pct = st.slider("止盈目标 (%)", 1.0, 8.0, 3.0, 0.5)
+
+    # 列出所有记录
+    files = sorted(glob.glob(os.path.join(BACKTEST_DIR, "*.csv")), reverse=True)
+    if not files:
+        st.warning("还没有记录。在「尾盘选股」页筛选后点「📝 记录到回溯」保存当日结果。")
+    else:
+        st.info(f"共有 {len(files)} 天的记录，选择要验证的日期：")
+        sel = st.selectbox("选择记录日期", [os.path.basename(f).replace('.csv', '') for f in files])
+        sel_path = os.path.join(BACKTEST_DIR, sel + ".csv")
+
+        if st.button("🔍 验证该日选股的次日表现", type="primary", use_container_width=True):
+            with st.spinner("正在拉取每只股票的日K线（约每只1秒，稍等）..."):
+                det, summary = verify_backtest(sel_path, target_pct)
+            if det is None:
+                st.error("验证失败：无法获取K线数据（可能该日期数据尚未生成，或接口异常）")
+            else:
+                # 保存验证结果到会话
+                st.session_state["bt_det"] = det
+                st.session_state["bt_sum"] = summary
+                st.session_state["bt_date"] = sel
+
+        if "bt_det" in st.session_state and st.session_state.get("bt_date") == sel:
+            det = st.session_state["bt_det"]
+            summary = st.session_state["bt_sum"]
+            st.subheader(f"📈 {sel} 选股次日表现")
+            # 汇总指标
+            c1, c2, c3 = st.columns(3)
+            with c1:
+                st.metric("次日高开率", f"{summary['次日高开率%']}%")
+            with c2:
+                key = [k for k in summary if "达标率" in k][0]
+                st.metric(f"最高≥{target_pct}%达标率", f"{summary[key]}%")
+            with c3:
+                st.metric("次日开盘均值", f"{summary['次日开盘均值%']}%")
+            c4, c5, c6 = st.columns(3)
+            with c4:
+                st.metric("次日最高均值", f"{summary['次日最高均值%']}%")
+            with c5:
+                st.metric("次日收盘均值", f"{summary['次日收盘均值%']}%")
+            with c6:
+                st.metric("验证股票数", summary["记录数"])
+
+            st.dataframe(det, use_container_width=True, height=500)
+
+            # 简单胜率解读
+            hi_rate = summary[key]
+            if hi_rate >= 70:
+                st.success(f"🟢 达标率 {hi_rate}%：策略近期表现较强，止盈目标可保持")
+            elif hi_rate >= 50:
+                st.info(f"🟡 达标率 {hi_rate}%：胜率尚可，建议严格执行 3% 止盈纪律")
+            else:
+                st.warning(f"🔴 达标率 {hi_rate}%：近期冲高乏力，考虑降低止盈目标或减仓观望")
+
+    with st.expander("📖 回溯说明"):
+        st.markdown("""
+- 记录：每天尾盘筛选后点「记录到回溯」，自动保存当日全部结果
+- 验证：次日（或之后任意时间）在此页选择日期，自动拉取日K线计算次日表现
+- 指标：次日开盘%（高开幅度，即你的卖出溢价）、次日最高%（能否摸到止盈线）、次日收盘%（没卖的情况）
+- 数据来源：AKShare 日K线（不复权）
+- 注意：数据仅供个人策略复盘，不构成投资建议
 """)
     st.stop()
 
@@ -231,6 +308,16 @@ def fetch_turnover_mv():
 
 SERVERCHAN_KEY = "SCT488967Tdp3s1zJq0tdk8r4zFJjdV1XM"
 
+BACKTEST_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "backtest_data")
+os.makedirs(BACKTEST_DIR, exist_ok=True)
+
+def save_daily_result(display_df: pd.DataFrame) -> str:
+    """保存当天筛选结果到回溯数据目录，返回文件路径"""
+    fname = datetime.now().strftime("%Y%m%d") + ".csv"
+    path = os.path.join(BACKTEST_DIR, fname)
+    display_df.to_csv(path, encoding="utf-8-sig")
+    return path
+
 def push_to_wechat(display_df: pd.DataFrame) -> tuple:
     """用Server酱把选股结果推送到微信（纯文本格式），返回 (是否成功, 消息)"""
     n = len(display_df)
@@ -266,6 +353,81 @@ def push_to_wechat(display_df: pd.DataFrame) -> tuple:
         return False, f"推送失败：{j.get('message', r.text[:100])}"
     except Exception as e:
         return False, f"推送异常：{e}"
+
+# ─── 回溯功能 ─────────────────────────────────────────────────────────────────
+@st.cache_data(ttl=3600)
+def fetch_hist_kline(raw_code: str, start: str, end: str):
+    """取个股日K线（不复权），用新浪接口；raw_code 为纯6位数字"""
+    # 自动补市场前缀
+    if raw_code.startswith("6"):
+        sym = "sh" + raw_code
+    elif raw_code.startswith(("4", "8")):
+        sym = "bj" + raw_code
+    else:
+        sym = "sz" + raw_code
+    try:
+        df = ak.stock_zh_a_daily(symbol=sym, start_date=start, end_date=end)
+        # 统一列名为中文
+        df = df.rename(columns={"date": "日期", "open": "开盘", "high": "最高", "close": "收盘", "low": "最低"})
+        return df
+    except Exception:
+        return None
+
+def verify_backtest(csv_path: str, target_pct: float = 3.0):
+    """对一份历史选股结果做次日表现验证
+    返回 (明细DataFrame, 汇总dict)"""
+    df = pd.read_csv(csv_path, encoding="utf-8-sig")
+    if df.empty:
+        return None, None
+
+    # 文件名里是记录日
+    date_str = os.path.basename(csv_path).replace(".csv", "")
+    rec_date = pd.to_datetime(date_str, format="%Y%m%d")
+    start = rec_date.strftime("%Y%m%d")
+    end = (rec_date + pd.Timedelta(days=10)).strftime("%Y%m%d")
+
+    details = []
+    for _, row in df.iterrows():
+        code = str(row["股票代码"])  # 如 sh600519
+        raw = code[2:]
+        try:
+            rec_price = float(row["最新价"])
+        except Exception:
+            continue
+        k = fetch_hist_kline(raw, start, end)
+        if k is None or k.empty:
+            continue
+        # 找记录日之后的第一个交易日
+        k["日期"] = pd.to_datetime(k["日期"])
+        after = k[k["日期"] > rec_date].sort_values("日期")
+        if after.empty:
+            continue
+        d1 = after.iloc[0]  # 次日
+        open_pct = (float(d1["开盘"]) / rec_price - 1) * 100
+        high_pct = (float(d1["最高"]) / rec_price - 1) * 100
+        close_pct = (float(d1["收盘"]) / rec_price - 1) * 100
+        details.append({
+            "股票代码": code,
+            "股票名称": row["股票名称"],
+            "记录日收盘价": rec_price,
+            "次日开盘%": round(open_pct, 2),
+            "次日最高%": round(high_pct, 2),
+            "次日收盘%": round(close_pct, 2),
+            f"最高≥{target_pct}%": "✅ 达标" if high_pct >= target_pct else "❌ 未达",
+        })
+
+    if not details:
+        return None, None
+    det = pd.DataFrame(details)
+    summary = {
+        "记录数": len(det),
+        "次日高开率%": round((det["次日开盘%"] > 0).mean() * 100, 1),
+        f"次日最高≥{target_pct}%达标率%": round((det["次日最高%"] >= target_pct).mean() * 100, 1),
+        "次日开盘均值%": round(det["次日开盘%"].mean(), 2),
+        "次日最高均值%": round(det["次日最高%"].mean(), 2),
+        "次日收盘均值%": round(det["次日收盘%"].mean(), 2),
+    }
+    return det, summary
 
 st.subheader("📋 选股结果")
 
@@ -372,6 +534,11 @@ if "result_df" in st.session_state:
         csv = result_df.to_csv(index=True, encoding="utf-8-sig")
         now_str = datetime.now().strftime("%Y%m%d_%H%M")
         st.download_button("⬇️ 下载结果 CSV", csv, f"尾盘选股_{now_str}.csv", "text/csv")
+
+        # 记录到回溯
+        if st.button("📝 记录到回溯（保存今日筛选结果）", type="secondary", use_container_width=True):
+            path = save_daily_result(result_df)
+            st.success(f"✅ 已保存 {len(result_df)} 只到回溯库（{os.path.basename(path)}），明晚可在「回溯验证」页查看次日表现")
 
         # 微信推送
         st.markdown("---")
